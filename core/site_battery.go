@@ -68,6 +68,9 @@ func (site *Site) updateBatteryMode(batteryGridChargeActive, batteryGridDischarg
 
 	previous := site.batteryMode
 	batteryMode := site.requiredBatteryMode(batteryGridChargeActive, batteryGridDischargeActive, rate)
+	if !site.fromTo(batteryMode, api.BatteryCharge) {
+		site.batteryChargeBlocked = false
+	}
 
 	// put battery into holddischarge mode when charging is active and HEMS dimmed
 	if dimmed := hems.Dimmed(site.hems); site.fromTo(batteryMode, api.BatteryCharge) && dimmed != nil && *dimmed {
@@ -215,9 +218,15 @@ func (site *Site) batteryChargeExceedsCircuit() bool {
 		return false
 	}
 
+	if site.batteryChargeBlocked {
+		return true
+	}
+
 	maxPower, power := site.circuit.EffectiveMaxPower(), site.circuit.GetChargePower()
 	maxCurrent, current := site.circuit.GetMaxCurrent(), site.circuit.GetMaxPhaseCurrent()
 	if maxPower > 0 && power > maxPower || maxCurrent > 0 && current > maxCurrent {
+		// Without a known charge limit, headroom cannot prevent repeated overloads.
+		site.batteryChargeBlocked = site.batteryMaxChargePower() == 0
 		site.log.DEBUG.Printf("battery mode: circuit over limit (%.0fW/%.0fW, %.3gA/%.3gA), no charging", power, maxPower, current, maxCurrent)
 		return true
 	}
